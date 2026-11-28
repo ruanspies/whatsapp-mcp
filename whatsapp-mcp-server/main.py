@@ -1,7 +1,7 @@
 import logging
 import os
 import sys
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 from mcp.server.mcpserver import MCPServer
 from whatsapp import (
     search_contacts as whatsapp_search_contacts,
@@ -19,7 +19,10 @@ from whatsapp import (
     send_poll as whatsapp_send_poll,
     send_file as whatsapp_send_file,
     send_audio_message as whatsapp_audio_voice_message,
-    download_media as whatsapp_download_media
+    download_media as whatsapp_download_media,
+    create_group as whatsapp_create_group,
+    link_group_to_community as whatsapp_link_group_to_community,
+    update_group_participants as whatsapp_update_group_participants,
 )
 
 # stdout is the stdio JSON-RPC channel: all logging goes to stderr.
@@ -27,12 +30,15 @@ logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %
 
 # WHATSAPP_MCP_READ_ONLY=1 registers no sending tools at all.
 # WHATSAPP_MCP_ENABLE_SEND_MEDIA=1 additionally registers send_file and send_audio_message.
+# WHATSAPP_MCP_ENABLE_GROUPS=1 additionally registers create_group, link_group_to_community
+# and update_group_participants.
 def env_flag(name: str) -> bool:
     # Same values the bridge accepts, so one setting switches both sides
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 READ_ONLY = env_flag("WHATSAPP_MCP_READ_ONLY")
 ENABLE_SEND_MEDIA = env_flag("WHATSAPP_MCP_ENABLE_SEND_MEDIA") and not READ_ONLY
+ENABLE_GROUPS = env_flag("WHATSAPP_MCP_ENABLE_GROUPS") and not READ_ONLY
 
 # Initialize the MCP server
 mcp = MCPServer("whatsapp")
@@ -346,6 +352,79 @@ if ENABLE_SEND_MEDIA:
             A dictionary containing success status and a status message
         """
         return whatsapp_audio_voice_message(recipient, media_path)
+
+if ENABLE_GROUPS:
+    @mcp.tool()
+    def create_group(
+        name: str,
+        participants: List[str],
+        community_jid: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Create a WhatsApp group with you as its admin, optionally inside a community.
+
+        Show the owner the group name, everyone who will be added and the community, and get
+        their go-ahead first: everyone added is notified straight away. Only people already in
+        the chats or contacts can be added. Some people's privacy settings stop them being
+        added; they come back with status "invite_needed", and the owner can invite them from
+        the phone.
+
+        Args:
+            name: The group name, up to 100 characters
+            participants: People to add, as phone numbers with country code (e.g. "27821234567")
+                          or JIDs (e.g. "27821234567@s.whatsapp.net"). May be empty.
+            community_jid: Optional JID of a community you admin (e.g. "123456789@g.us") to
+                           create the group inside
+
+        Returns:
+            A dictionary with success status, a status message, the new "group_jid" and, for
+            each person, "jid", "status" ("done", "failed" or "invite_needed") and a "reason"
+            when it did not work
+        """
+        return whatsapp_create_group(name, participants, community_jid)
+
+    @mcp.tool()
+    def link_group_to_community(community_jid: str, group_jid: str) -> Dict[str, Any]:
+        """Add an existing WhatsApp group to a community.
+
+        Get the owner's go-ahead first: the group's members can then see the community. You
+        must be an admin of both the community and the group, and the group must not already
+        be in another community. Use list_chats to find both JIDs.
+
+        Args:
+            community_jid: The community's JID (e.g. "123456789@g.us")
+            group_jid: The group's JID (e.g. "987654321@g.us")
+
+        Returns:
+            A dictionary with success status, a status message and the "group_jid"
+        """
+        return whatsapp_link_group_to_community(community_jid, group_jid)
+
+    @mcp.tool()
+    def update_group_participants(
+        group_jid: str,
+        action: Literal["add", "remove"],
+        participants: List[str]
+    ) -> Dict[str, Any]:
+        """Add people to a WhatsApp group or remove them. You must be an admin of the group.
+
+        Show the owner the group and exactly who will be added or removed, and get their
+        go-ahead first: the group sees the change at once. Only people already in the chats or
+        contacts can be named. Some people's privacy settings stop them being added; they come
+        back with status "invite_needed", and the owner can invite them from the phone.
+
+        Args:
+            group_jid: The group's JID (e.g. "123456789@g.us"). A community's own JID is refused;
+                       use one of its groups.
+            action: "add" or "remove"
+            participants: People to add or remove, as phone numbers with country code
+                          (e.g. "27821234567") or JIDs (e.g. "27821234567@s.whatsapp.net")
+
+        Returns:
+            A dictionary with success status, a status message, the "group_jid" and, for each
+            person, "jid", "status" ("done", "failed" or "invite_needed") and a "reason" when it
+            did not work
+        """
+        return whatsapp_update_group_participants(group_jid, action, participants)
 
 @mcp.tool()
 def download_media(message_id: str, chat_jid: str) -> Dict[str, Any]:

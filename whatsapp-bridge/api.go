@@ -552,6 +552,9 @@ func (b *Bridge) startRESTServer() error {
 	mux.HandleFunc("/api/send", b.guard(b.handleSend))
 	mux.HandleFunc("/api/download", b.guard(b.handleDownload))
 	mux.HandleFunc("/api/send_poll", b.guard(b.handleSendPoll))
+	mux.HandleFunc("/api/create_group", b.guard(b.handleCreateGroup))
+	mux.HandleFunc("/api/link_group", b.guard(b.handleLinkGroup))
+	mux.HandleFunc("/api/update_group_participants", b.guard(b.handleUpdateParticipants))
 
 	// Listen on the loopback interface only, so nothing else on the network can reach the API
 	serverAddr := fmt.Sprintf("127.0.0.1:%d", b.cfg.Port)

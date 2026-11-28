@@ -610,3 +610,56 @@ def test_send_poll(store, bridge):
     assert call("send_poll", recipient="", question="Q", options=["a", "b"])["message"] == "Recipient must be provided"
     assert call("send_poll", recipient=GROUP, question=" ", options=["a", "b"])["message"] == "Question must be provided"
     assert len(bridge.requests) == count
+
+
+# --- groups and communities ------------------------------------------------
+
+def test_group_tools_are_off_by_default():
+    names = {tool.name for tool in asyncio.run(main.mcp.list_tools())}
+    assert names.isdisjoint({"create_group", "link_group_to_community", "update_group_participants"})
+
+
+def test_create_group(store, bridge):
+    result = whatsapp.create_group("Braai", ["27821234567", BOB], community_jid=CLUB)
+    assert result == {
+        "success": True, "message": "Created group 'Braai'", "group_jid": "120363000000000077@g.us",
+        "participants": [
+            {"jid": "27821234567@s.whatsapp.net", "status": "done"},
+            {"jid": BOB, "status": "invite_needed", "reason": "privacy settings"},
+        ],
+    }
+    request = bridge.requests[-1]
+    assert request["path"] == "/api/create_group"
+    assert request["body"] == {"name": "Braai", "participants": ["27821234567", BOB], "community_jid": CLUB}
+    assert request["headers"]["Authorization"] == f"Bearer {TOKEN}"
+
+    whatsapp.create_group("Alone", [])
+    assert bridge.requests[-1]["body"] == {"name": "Alone", "participants": []}
+
+
+def test_link_group_to_community(store, bridge):
+    assert whatsapp.link_group_to_community(CLUB, GROUP) == {
+        "success": True, "message": "Added to the community", "group_jid": GROUP,
+    }
+    assert bridge.requests[-1]["body"] == {"community_jid": CLUB, "group_jid": GROUP}
+    # The bridge's refusal is passed through
+    assert whatsapp.link_group_to_community(GROUP, CLUB) == {"success": False, "message": "already in another community"}
+
+
+def test_update_group_participants(store, bridge):
+    result = whatsapp.update_group_participants(GROUP, "remove", [ALICE])
+    assert result == {"success": True, "message": "remove done", "group_jid": GROUP,
+                      "participants": [{"jid": ALICE, "status": "done"}]}
+    assert bridge.requests[-1]["path"] == "/api/update_group_participants"
+    assert bridge.requests[-1]["body"] == {"group_jid": GROUP, "action": "remove", "participants": [ALICE]}
+
+
+def test_group_tools_validate_input_locally(store, bridge):
+    assert whatsapp.create_group(" ", [ALICE])["message"] == "Group name must be provided"
+    assert whatsapp.create_group("Braai", ALICE)["message"].startswith("Participants must be a list")
+    assert whatsapp.link_group_to_community("", GROUP)["message"] == "Community JID must be provided"
+    assert whatsapp.link_group_to_community(CLUB, "")["message"] == "Group JID must be provided"
+    assert whatsapp.update_group_participants("", "add", [ALICE])["message"] == "Group JID must be provided"
+    assert whatsapp.update_group_participants(GROUP, "promote", [ALICE])["message"] == 'Action must be "add" or "remove"'
+    assert whatsapp.update_group_participants(GROUP, "add", [])["message"].startswith("Participants must be a non-empty")
+    assert bridge.requests == []

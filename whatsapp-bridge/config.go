@@ -19,6 +19,8 @@ type Config struct {
 	ReadOnly bool
 	// EnableSendMedia allows /api/send to read a local file and send it.
 	EnableSendMedia bool
+	// EnableGroups allows creating groups, adding and removing people, and linking groups into communities.
+	EnableGroups bool
 	// SendAllowlist, when non-empty, restricts sending to these chat JIDs.
 	SendAllowlist map[string]bool
 	// MaxDownloadBytes is the largest media file /api/download will fetch.
@@ -39,6 +41,7 @@ func loadConfig() (Config, error) {
 		Port:             8080,
 		ReadOnly:         envBool("WHATSAPP_MCP_READ_ONLY"),
 		EnableSendMedia:  envBool("WHATSAPP_MCP_ENABLE_SEND_MEDIA"),
+		EnableGroups:     envBool("WHATSAPP_MCP_ENABLE_GROUPS"),
 		SendAllowlist:    map[string]bool{},
 		MaxDownloadBytes: 100 << 20,
 	}

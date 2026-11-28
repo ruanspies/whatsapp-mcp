@@ -12,7 +12,7 @@ import pytest
 # Fixed, DST-free local zone (UTC+02:00) so local-time assertions are deterministic.
 os.environ["TZ"] = "Africa/Johannesburg"
 time.tzset()
-for _var in ("WHATSAPP_MCP_READ_ONLY", "WHATSAPP_MCP_ENABLE_SEND_MEDIA"):
+for _var in ("WHATSAPP_MCP_READ_ONLY", "WHATSAPP_MCP_ENABLE_SEND_MEDIA", "WHATSAPP_MCP_ENABLE_GROUPS"):
     os.environ.pop(_var, None)
 
 TOKEN = "test-token-123"
@@ -162,6 +162,24 @@ class StubBridge(BaseHTTPRequestHandler):
         if self.path == "/api/send_poll":
             return self._reply(200, {"success": True, "message": f"Poll sent to {body.get('recipient')}",
                                      "message_id": "3EB0POLL"})
+        if self.path == "/api/create_group":
+            return self._reply(200, {
+                "success": True, "message": f"Created group {body.get('name')!r}", "group_jid": "120363000000000077@g.us",
+                "participants": [
+                    {"jid": "27821234567@s.whatsapp.net", "status": "done"},
+                    {"jid": "27829999999@s.whatsapp.net", "status": "invite_needed", "reason": "privacy settings",
+                     "extra": "dropped"},
+                ],
+            })
+        if self.path == "/api/link_group":
+            if body.get("group_jid") == CLUB:
+                return self._reply(409, {"success": False, "message": "already in another community"})
+            return self._reply(200, {"success": True, "message": "Added to the community", "group_jid": body.get("group_jid")})
+        if self.path == "/api/update_group_participants":
+            return self._reply(200, {
+                "success": True, "message": f"{body.get('action')} done", "group_jid": body.get("group_jid"),
+                "participants": [{"jid": p, "status": "done"} for p in body.get("participants", [])],
+            })
         if self.path == "/api/download":
             if body.get("message_id") == "HUGE":
                 return self._reply(413, {"success": False, "message": "media exceeds the download size limit"})

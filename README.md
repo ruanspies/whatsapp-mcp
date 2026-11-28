@@ -24,6 +24,7 @@ Everything is stored on your own machine. Messages only reach the model when Cla
 | 🔍 **Find that thing someone said** | Searches every chat, shows matches in context, and handles names, numbers and dates in your time zone. |
 | ✍️ **Draft and send replies** | Writes in context and sends to people or groups, but only to chats you already have. |
 | 📊 **Run polls** | Sends polls, shows them in chats with live counts, and tells you who voted for what. |
+| 👥 **Set up groups** | Creates groups, adds and removes people, and puts groups into a community, if you switch that on. |
 | 🖼️ **Handle media** | Sees photos, videos, voice notes and documents in chats, downloads them on request, and can send files if you switch that on. |
 | 🔒 **Stay private** | The bridge only listens on your machine and needs a token. Read-only mode and a send allowlist are available. A git check stops your data from being committed. |
 
@@ -35,6 +36,7 @@ Everything is stored on your own machine. Messages only reach the model when Cla
 - *"Draft a friendly reply to Bob's last message, but don't send it until I've read it."*
 - *"Send a poll to the team: Tuesday or Thursday for the next meeting?"*
 - *"Did anyone send me a document this week?"*
+- *"Make a group called Braai Crew with Alice and Bob, inside the Neighbours community."*
 
 ---
 
@@ -144,6 +146,14 @@ Without this you'll see `Binary was compiled with 'CGO_ENABLED=0', go-sqlite3 re
 | `download_media` | Save a photo, video, voice note or document locally and get its path |
 | `send_file` · `send_audio_message` | Send files and voice notes, **off by default** (see [Configuration](#configuration)) |
 
+**Groups and communities** 👥 · **off by default** (see [Groups](#-groups-and-communities))
+
+| Tool | What it's for |
+|---|---|
+| `create_group` | Make a group with you as admin, optionally straight inside a community |
+| `link_group_to_community` | Put a group you already have into a community |
+| `update_group_participants` | Add people to a group or remove them |
+
 Here's what Claude sees when it reads a chat:
 
 ```text
@@ -195,6 +205,16 @@ Sending files is **off by default**, because once it's on the bridge will send a
 - `send_file` handles images, videos and documents.
 - `send_audio_message` sends playable voice notes. It wants `.ogg` Opus, and converts anything else if FFmpeg is installed.
 
+## 👥 Groups and communities
+
+Claude can create groups, add and remove people, and put groups into a community. Everyone affected sees the change immediately, so this is **off by default**. To switch it on, start both the bridge and the MCP server with `WHATSAPP_MCP_ENABLE_GROUPS=1`.
+
+- **Only people you know:** you can only add or remove someone who already has a chat with you or is in your phone's contacts.
+- **Admins only:** you must be an admin of the group you change. To put a group into a community, you must be an admin of both the group and the community. A group can only belong to one community.
+- **Privacy settings win:** some people only allow certain contacts to add them to groups. They come back as `invite_needed`, and you can send them an invite from your phone.
+- **Communities themselves** are made on the phone. Claude can create groups inside a community and link existing groups to it, but can't create a new community.
+- **Same limits as sending:** read-only mode turns all of this off. When `WHATSAPP_MCP_SEND_ALLOWLIST` is set, only groups and communities on the list can be changed.
+
 ---
 
 ## 🔒 Security
@@ -209,7 +229,7 @@ The bridge exposes a small REST API that only the MCP server should use. It's pr
 - ✏️ **Only the sender can edit:** only a message's sender can edit or delete the stored copy, and only a poll's sender can change its options.
 - 🧾 **No fake lines:** in transcripts, a line that isn't indented is always a real message. Text inside a message, a file name or a poll option can't pass itself off as one.
 
-**The part that's up to you:** messages are written by other people, and the model reads them. A message can try to instruct the model, so keep your client's approval prompt switched on for `send_message` and `send_poll`, and treat downloaded files as untrusted. If you only want Claude to read, set `WHATSAPP_MCP_READ_ONLY=1`.
+**The part that's up to you:** messages are written by other people, and the model reads them. A message can try to instruct the model, so keep your client's approval prompt switched on for `send_message`, `send_poll` and the group tools, and treat downloaded files as untrusted. If you only want Claude to read, set `WHATSAPP_MCP_READ_ONLY=1`.
 
 Your session keys live in `whatsapp-bridge/store/whatsapp.db`. **Anyone with that file can act as your WhatsApp account.** The store directory is readable by your user only. Never share it, and never commit it.
 
@@ -228,9 +248,10 @@ Set these for the bridge. Those marked **both** must also go in the `env` block 
 
 | Variable | Default | For | What it does |
 |---|---|---|---|
-| `WHATSAPP_MCP_READ_ONLY` | off | both | `1` turns off all sending: messages, polls and files |
+| `WHATSAPP_MCP_READ_ONLY` | off | both | `1` turns off all sending (messages, polls and files) and all group changes |
 | `WHATSAPP_MCP_ENABLE_SEND_MEDIA` | off | both | `1` enables `send_file` and `send_audio_message` |
-| `WHATSAPP_MCP_SEND_ALLOWLIST` | empty | bridge | Comma-separated numbers or JIDs. When set, messages and polls can only go to these chats |
+| `WHATSAPP_MCP_ENABLE_GROUPS` | off | both | `1` enables `create_group`, `link_group_to_community` and `update_group_participants` |
+| `WHATSAPP_MCP_SEND_ALLOWLIST` | empty | bridge | Comma-separated numbers or JIDs. When set, messages and polls can only go to these chats, and only these groups and communities can be changed |
 | `WHATSAPP_MCP_MAX_DOWNLOAD_MB` | 100 | bridge | Largest media file that will be downloaded |
 | `WHATSAPP_MCP_PORT` | 8080 | both | Port of the local REST API |
 | `WHATSAPP_MCP_STORE_DIR` | `whatsapp-bridge/store` | both | Where the databases, token and media live |

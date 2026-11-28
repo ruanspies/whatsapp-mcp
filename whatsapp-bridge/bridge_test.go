@@ -45,6 +45,9 @@ func (b *Bridge) testServer() http.Handler {
 	mux.HandleFunc("/api/send", b.guard(b.handleSend))
 	mux.HandleFunc("/api/download", b.guard(b.handleDownload))
 	mux.HandleFunc("/api/send_poll", b.guard(b.handleSendPoll))
+	mux.HandleFunc("/api/create_group", b.guard(b.handleCreateGroup))
+	mux.HandleFunc("/api/link_group", b.guard(b.handleLinkGroup))
+	mux.HandleFunc("/api/update_group_participants", b.guard(b.handleUpdateParticipants))
 	return mux
 }
 

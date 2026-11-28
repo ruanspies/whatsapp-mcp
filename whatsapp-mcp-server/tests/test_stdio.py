@@ -11,6 +11,7 @@ from conftest import ALICE, GROUP, build_store
 
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEND_TOOLS = {"send_message", "send_poll", "send_file", "send_audio_message"}
+GROUP_TOOLS = {"create_group", "link_group_to_community", "update_group_participants"}
 
 
 class Server:
@@ -46,8 +47,9 @@ class Server:
                 assert "error" not in message, message
                 return message["result"]
 
-    def call(self, name, **arguments):
-        result = self.request("tools/call", {"name": name, "arguments": arguments})
+    def call(self, tool, /, **arguments):
+        # Positional-only, so a tool argument called "name" (create_group) can be passed
+        result = self.request("tools/call", {"name": tool, "arguments": arguments})
         return result.get("isError", False), "\n".join(block["text"] for block in result["content"])
 
     def close(self):
@@ -79,19 +81,23 @@ def start(tmp_path, bridge):
             server.proc.kill()
 
 
-@pytest.mark.parametrize("env,count,send_tools", [
-    ({}, 14, {"send_message", "send_poll"}),
-    ({"WHATSAPP_MCP_ENABLE_SEND_MEDIA": "1"}, 16, SEND_TOOLS),
-    ({"WHATSAPP_MCP_READ_ONLY": "1"}, 12, set()),
-    ({"WHATSAPP_MCP_READ_ONLY": "1", "WHATSAPP_MCP_ENABLE_SEND_MEDIA": "1"}, 12, set()),
-    ({"WHATSAPP_MCP_READ_ONLY": "0", "WHATSAPP_MCP_ENABLE_SEND_MEDIA": "0"}, 14, {"send_message", "send_poll"}),
+@pytest.mark.parametrize("env,count,send_tools,group_tools", [
+    ({}, 14, {"send_message", "send_poll"}, set()),
+    ({"WHATSAPP_MCP_ENABLE_SEND_MEDIA": "1"}, 16, SEND_TOOLS, set()),
+    ({"WHATSAPP_MCP_ENABLE_GROUPS": "1"}, 17, {"send_message", "send_poll"}, GROUP_TOOLS),
+    ({"WHATSAPP_MCP_READ_ONLY": "1"}, 12, set(), set()),
+    ({"WHATSAPP_MCP_READ_ONLY": "1", "WHATSAPP_MCP_ENABLE_SEND_MEDIA": "1"}, 12, set(), set()),
+    ({"WHATSAPP_MCP_READ_ONLY": "1", "WHATSAPP_MCP_ENABLE_GROUPS": "1"}, 12, set(), set()),
+    ({"WHATSAPP_MCP_READ_ONLY": "0", "WHATSAPP_MCP_ENABLE_SEND_MEDIA": "0", "WHATSAPP_MCP_ENABLE_GROUPS": "0"},
+     14, {"send_message", "send_poll"}, set()),
 ])
-def test_registration_modes(start, env, count, send_tools):
+def test_registration_modes(start, env, count, send_tools, group_tools):
     server = start(**env)
     tools = server.request("tools/list", {})["tools"]
     names = {tool["name"] for tool in tools}
     assert len(tools) == count
     assert names & SEND_TOOLS == send_tools
+    assert names & GROUP_TOOLS == group_tools
     assert "download_media" in names
     for tool in tools:
         assert tool["description"] and tool["inputSchema"]["type"] == "object"
@@ -102,7 +108,7 @@ def test_registration_modes(start, env, count, send_tools):
 
 
 def test_every_tool_over_stdio(start, tmp_path):
-    server = start(WHATSAPP_MCP_ENABLE_SEND_MEDIA="1", TZ="Africa/Johannesburg")
+    server = start(WHATSAPP_MCP_ENABLE_SEND_MEDIA="1", WHATSAPP_MCP_ENABLE_GROUPS="1", TZ="Africa/Johannesburg")
     document = tmp_path / "doc.pdf"
     document.write_bytes(b"%PDF")
     note = tmp_path / "note.ogg"
@@ -124,6 +130,10 @@ def test_every_tool_over_stdio(start, tmp_path):
         ("send_file", {"recipient": ALICE, "media_path": str(document)}, '"success": true'),
         ("send_audio_message", {"recipient": ALICE, "media_path": str(note)}, '"success": true'),
         ("download_media", {"message_id": "DUP1", "chat_jid": GROUP}, '"file_path": "/tmp/store/media/budget.xlsx"'),
+        ("create_group", {"name": "Braai", "participants": ["27821234567"]}, '"group_jid": "120363000000000077@g.us"'),
+        ("link_group_to_community", {"community_jid": "120363000000000002@g.us", "group_jid": GROUP}, '"success": true'),
+        ("update_group_participants", {"group_jid": GROUP, "action": "add", "participants": ["27821234567"]},
+         '"status": "done"'),
     ]
     assert {c[0] for c in calls} == {t["name"] for t in server.request("tools/list", {})["tools"]}
     for name, arguments, expected in calls:

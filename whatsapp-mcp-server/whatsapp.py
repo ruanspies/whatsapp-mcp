@@ -1102,6 +1102,55 @@ def send_poll(recipient: str, question: str, options: List[str], multiple_answer
         sent["message_id"] = str(result["message_id"])
     return sent
 
+GROUP_TIMEOUT = 75  # the bridge allows itself 60 seconds to talk to WhatsApp
+
+def _is_list_of_texts(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+def _group_result(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep what the bridge said about the group and each person, nothing else."""
+    group = _send_result(result)
+    if result.get("group_jid"):
+        group["group_jid"] = str(result["group_jid"])
+    participants = result.get("participants")
+    if isinstance(participants, list):
+        group["participants"] = [
+            {key: str(person[key]) for key in ("jid", "status", "reason") if person.get(key)}
+            for person in participants if isinstance(person, dict)
+        ]
+    return group
+
+def create_group(name: str, participants: List[str], community_jid: Optional[str] = None) -> Dict[str, Any]:
+    """Ask the bridge to create a group, optionally inside a community."""
+    if not name or not name.strip():
+        return _failure("Group name must be provided")
+    if not _is_list_of_texts(participants):
+        return _failure("Participants must be a list of phone numbers or JIDs")
+    payload: Dict[str, Any] = {"name": name, "participants": participants}
+    if community_jid:
+        payload["community_jid"] = community_jid
+    return _group_result(_bridge_post("create_group", payload, GROUP_TIMEOUT))
+
+def link_group_to_community(community_jid: str, group_jid: str) -> Dict[str, Any]:
+    """Ask the bridge to add an existing group to a community."""
+    if not community_jid:
+        return _failure("Community JID must be provided")
+    if not group_jid:
+        return _failure("Group JID must be provided")
+    payload = {"community_jid": community_jid, "group_jid": group_jid}
+    return _group_result(_bridge_post("link_group", payload, GROUP_TIMEOUT))
+
+def update_group_participants(group_jid: str, action: str, participants: List[str]) -> Dict[str, Any]:
+    """Ask the bridge to add people to a group or remove them."""
+    if not group_jid:
+        return _failure("Group JID must be provided")
+    if action not in ("add", "remove"):
+        return _failure('Action must be "add" or "remove"')
+    if not _is_list_of_texts(participants) or not participants:
+        return _failure("Participants must be a non-empty list of phone numbers or JIDs")
+    payload = {"group_jid": group_jid, "action": action, "participants": participants}
+    return _group_result(_bridge_post("update_group_participants", payload, GROUP_TIMEOUT))
+
 def send_file(recipient: str, media_path: str) -> Dict[str, Any]:
     if not recipient:
         return _failure("Recipient must be provided")
